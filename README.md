@@ -22,12 +22,14 @@ A marketplace's Clean/Clear Title statement independently confirmed in listing-p
 
 The application orchestrates bounded specialist roles in one investigation:
 
-1. **Tavily** searches the three approved US marketplaces using criteria-specific queries.
-2. **Scout** extracts individual vehicle candidates only from the URLs and snippets returned by Tavily.
-3. **Deterministic validation** requires an exact URL match to Tavily results, checks listing eligibility, seller type, location, price and other required fields, deduplicates candidates and verifies title wording against accessible listing-page text.
-4. **Tavily + Investigator** gather model-level reliability, recall and price-context evidence; the Investigator analyzes the supplied evidence.
-5. **Skeptic** challenges weak claims, contradictions and missing information; it can trigger at most one bounded Tavily follow-up search.
-6. **Decision** produces a risk-aware shortlist and explains trade-offs.
+1. **Tavily** searches the three approved US marketplaces using four complementary, criteria-specific queries per marketplace.
+2. **Discovery filtering** accepts only known individual-detail URL shapes; snippet keywords alone never classify a search/category page as a vehicle listing.
+3. **Public-page extraction** fetches up to eight approved detail pages, extracts bounded visible HTML text, and refuses redirects, non-HTML responses, oversized pages and inaccessible pages. It does not bypass bot challenges or access controls.
+4. **Scout** extracts individual vehicle candidates only from Tavily-provided URLs whose detail pages Java successfully fetched.
+5. **Deterministic validation** requires an exact URL match to Tavily results and a successfully fetched detail page, checks listing eligibility, seller type, location, price and other required fields, deduplicates candidates and verifies title wording against accessible listing-page text.
+6. **Tavily + Investigator** gather model-level reliability, recall and price-context evidence; the Investigator analyzes the supplied evidence.
+7. **Skeptic** challenges weak claims, contradictions and missing information; it can trigger at most one bounded Tavily follow-up search.
+8. **Decision** produces a risk-aware shortlist and explains trade-offs.
 
 AI-generated output is advisory. Hard eligibility checks and monetary arithmetic belong in deterministic Java code. Source coverage and public-page availability can vary; the application must disclose missing or conflicting evidence rather than invent facts.
 

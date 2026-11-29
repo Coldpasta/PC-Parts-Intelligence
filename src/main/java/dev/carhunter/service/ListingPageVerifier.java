@@ -16,8 +16,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Fetches public listing HTML without browser automation or access-control bypass.
- * A page that blocks automated access is treated as unverified, never as clean.
+ * Fetches public marketplace pages without browser automation or access-control bypass.
+ * A page that blocks automated access is treated as unavailable, never as clean.
  */
 @Component
 public class ListingPageVerifier {
@@ -25,55 +25,79 @@ public class ListingPageVerifier {
             "cars.com", "www.cars.com", "autotrader.com", "www.autotrader.com",
             "cargurus.com", "www.cargurus.com");
     private static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_VISIBLE_TEXT_CHARS = 16_000;
     private static final Pattern NON_VISIBLE = Pattern.compile(
-            "(?is)<(script|style|noscript|svg)[^>]*>.*?</\\1>|<!--.*?-->");
+            "(?is)<(script|style|noscript|svg|template)[^>]*>.*?</\\1>|<!--.*?-->");
     private static final Pattern TAGS = Pattern.compile("(?s)<[^>]+>");
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
-    public Verification verify(String listingUrl, String expectedQuote) {
+    /**
+     * Retrieves bounded visible text from an approved marketplace page.
+     * Redirects, challenges, non-HTML responses and oversized pages are not followed or bypassed.
+     */
+    public PageInspection inspect(String listingUrl) {
         try {
             URI uri = URI.create(listingUrl);
             if (!isApprovedUri(uri)) {
-                return Verification.failed("Listing URL is outside the approved HTTPS marketplace hosts.");
+                return PageInspection.failed("Listing URL is outside the approved HTTPS marketplace hosts.");
             }
             HttpRequest request = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofSeconds(8))
-                    .header("User-Agent", "CarHunter/0.2 listing evidence verifier")
+                    .header("User-Agent", "CarHunter/0.3 public listing evidence reader")
                     .header("Accept", "text/html")
                     .GET().build();
             HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
                 if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                    return Verification.failed("Listing page could not be fetched (HTTP " + response.statusCode() + ").");
+                    return PageInspection.failed("Listing page could not be fetched (HTTP " + response.statusCode() + ").");
                 }
                 String contentType = response.headers().firstValue("content-type").orElse("");
                 if (!contentType.toLowerCase(Locale.ROOT).contains("text/html")) {
-                    return Verification.failed("Marketplace response was not an HTML listing page.");
+                    return PageInspection.failed("Marketplace response was not an HTML listing page.");
                 }
                 byte[] bytes = readBounded(body, MAX_RESPONSE_BYTES);
                 if (bytes == null) {
-                    return Verification.failed("Marketplace HTML exceeded the 2 MiB verification limit.");
+                    return PageInspection.failed("Marketplace HTML exceeded the 2 MiB inspection limit.");
                 }
                 String html = new String(bytes, StandardCharsets.UTF_8);
                 String visibleText = NON_VISIBLE.matcher(html).replaceAll(" ");
                 visibleText = TAGS.matcher(visibleText).replaceAll(" ");
-                visibleText = decodeBasicEntities(visibleText);
-                String normalizedPage = normalize(visibleText);
-                String normalizedQuote = normalize(expectedQuote);
-                if (normalizedQuote.isBlank() || !normalizedPage.contains(normalizedQuote)) {
-                    return Verification.failed("The seller's Clean/Clear Title quote was not found in the fetched listing page.");
+                visibleText = decodeBasicEntities(visibleText).replaceAll("\\s+", " ").trim();
+                if (visibleText.length() > MAX_VISIBLE_TEXT_CHARS) {
+                    visibleText = visibleText.substring(0, MAX_VISIBLE_TEXT_CHARS);
                 }
-                return new Verification(true, "Exact title-evidence quote found in fetched listing HTML.", Instant.now());
+                if (visibleText.isBlank()) {
+                    return PageInspection.failed("Marketplace HTML contained no extractable visible text.");
+                }
+                return new PageInspection(true, visibleText, "Visible page text extracted.", Instant.now());
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
-            return Verification.failed("Listing verification was interrupted.");
+            return PageInspection.failed("Listing inspection was interrupted.");
         } catch (Exception ex) {
-            return Verification.failed("Listing page could not be independently verified: " + ex.getClass().getSimpleName() + ".");
+            return PageInspection.failed("Listing page could not be inspected: " + ex.getClass().getSimpleName() + ".");
         }
+    }
+
+    public Verification verify(String listingUrl, String expectedQuote) {
+        return verify(inspect(listingUrl), expectedQuote);
+    }
+
+    /** Verifies the quote against the exact page snapshot already inspected for SCOUT. */
+    public Verification verify(PageInspection inspection, String expectedQuote) {
+        if (inspection == null || !inspection.fetched()) {
+            String reason = inspection == null ? "No fetched listing-page evidence was supplied." : inspection.reason();
+            return Verification.failed(reason);
+        }
+        String normalizedPage = normalize(inspection.visibleText());
+        String normalizedQuote = normalize(expectedQuote);
+        if (normalizedQuote.isBlank() || !normalizedPage.contains(normalizedQuote)) {
+            return Verification.failed("The seller's Clean/Clear Title quote was not found in the fetched listing page.");
+        }
+        return new Verification(true, "Exact title-evidence quote found in fetched listing visible text.", inspection.retrievedAt());
     }
 
     private boolean isApprovedUri(URI uri) {
@@ -105,7 +129,19 @@ public class ListingPageVerifier {
     private String decodeBasicEntities(String value) {
         return value.replace("&nbsp;", " ").replace("&#160;", " ")
                 .replace("&amp;", "&").replace("&quot;", "\"")
-                .replace("&#39;", "'").replace("&apos;", "'");
+                .replace("&#39;", "'").replace("&apos;", "'")
+                .replace("&lt;", "<").replace("&gt;", ">");
+    }
+
+    public record PageInspection(boolean fetched, String visibleText, String reason, Instant retrievedAt) {
+        public PageInspection {
+            visibleText = visibleText == null ? "" : visibleText;
+            reason = reason == null ? "" : reason;
+        }
+
+        static PageInspection failed(String reason) {
+            return new PageInspection(false, "", reason, Instant.now());
+        }
     }
 
     public record Verification(boolean verified, String reason, Instant retrievedAt) {

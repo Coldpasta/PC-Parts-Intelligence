@@ -14,6 +14,8 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -23,6 +25,8 @@ import java.util.UUID;
 public class CarHunterService {
     private static final Set<String> US_STATES = Set.of("AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA","HI","ID","IL","IN","IA","KS","KY","LA","ME","MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND","OH","OK","OR","PA","RI","SC","SD","TN","UT","VT","VA","WA","WV","WI","WY","DC");
     private static final Set<String> ALLOWED_HOSTS = Set.of("cars.com","www.cars.com","autotrader.com","www.autotrader.com","cargurus.com","www.cargurus.com");
+    private static final int MAX_DETAIL_PAGES_TO_INSPECT = 8;
+    private static final int MAX_DETAIL_TEXT_CHARS = 12_000;
 
     private static final String SCOUT = """
             You are SCOUT, a US retail vehicle-listing extraction agent.
@@ -33,7 +37,8 @@ public class CarHunterService {
             {"candidates":[{"id":"stable-short-id","makeModel":"...","title":"...","sourceUrl":"https://exact-url-from-results","country":"US","state":"CA","price":12345,"currency":"USD","year":2022,"mileageMiles":50000,"fuel":"hybrid","transmission":"automatic","sellerClaims":"...","titleStatus":"CLEAN","titleEvidenceQuote":"exact short quote from the listing explicitly saying clean title or clear title","titleEvidenceUrl":"same exact URL as sourceUrl","sellerType":"dealer","vin":"17-character-VIN-or-null"}],"diagnostics":{"detailPageCount":0,"rejectedPageCount":0,"notes":["..."]}}
             HARD RULES:
             - sourceUrl MUST be copied character-for-character from a supplied Tavily result URL.
-            - Only return a vehicle when the listing itself explicitly states Clean Title or Clear Title.
+            - Only return a vehicle when the fetched individual listing page itself explicitly states Clean Title or Clear Title.
+            - The Java application supplies extracted visible text from fetched individual detail pages; use that page text, not category/search snippets, for listing facts.
             - titleEvidenceQuote must be a short verbatim quote from the listing. Do not infer title status from absence of salvage wording.
             - titleEvidenceUrl must exactly equal sourceUrl.
             - Exclude salvage, rebuilt, reconstructed, flood, junk, non-repairable, parts-only, auction, Copart and IAAI listings.
@@ -95,6 +100,7 @@ public class CarHunterService {
         List<String> queries = queryPlanner.plan(request);
         Set<String> listingUrls = new LinkedHashSet<>();
         List<String> searchedSources = new ArrayList<>();
+        List<String> detailUrls = new ArrayList<>();
         StringBuilder listingEvidence = new StringBuilder();
         DiscoveryDiagnostics discovery = new DiscoveryDiagnostics();
 
@@ -104,23 +110,53 @@ public class CarHunterService {
             if (source != null && !searchedSources.contains(source)) searchedSources.add(source);
             String response = search.search(query, 8);
             listingEvidence.append("\n\nMARKETPLACE QUERY: ").append(query).append("\n")
-                    .append(formatTavilyResults(response, listingUrls, 8, true, discovery));
+                    .append(formatTavilyResults(response, listingUrls, 8, true, discovery, detailUrls));
         }
         activity.add("TAVILY: collected " + listingUrls.size() + " unique approved-domain URLs");
         if (listingUrls.isEmpty()) {
             throw new IllegalStateException("Tavily returned no usable HTTPS URLs from approved US marketplaces. "
                     + discovery.summary());
         }
+        if (detailUrls.isEmpty()) {
+            throw new IllegalStateException("Tavily returned no direct individual vehicle detail-page URLs. "
+                    + "Search results were category, inventory or other non-detail pages. " + discovery.summary());
+        }
 
-        activity.add("SCOUT: selecting retail vehicle candidates from Tavily results");
+        StringBuilder enrichedListingEvidence = new StringBuilder(listingEvidence);
+        Set<String> fetchedDetailUrls = new LinkedHashSet<>();
+        Map<String, ListingPageVerifier.PageInspection> pageInspections = new LinkedHashMap<>();
+        for (String detailUrl : detailUrls.stream().limit(MAX_DETAIL_PAGES_TO_INSPECT).toList()) {
+            ListingPageVerifier.PageInspection inspection = pageVerifier.inspect(detailUrl);
+            if (inspection.fetched()) {
+                fetchedDetailUrls.add(detailUrl);
+                pageInspections.put(detailUrl, inspection);
+                discovery.detailPagesFetched++;
+                enrichedListingEvidence.append("\n\nFETCHED INDIVIDUAL LISTING PAGE: ").append(detailUrl)
+                        .append("\nVisible page text (untrusted seller/marketplace content):\n")
+                        .append(truncate(inspection.visibleText(), MAX_DETAIL_TEXT_CHARS)).append("\n");
+            } else {
+                discovery.detailPagesFailed++;
+                enrichedListingEvidence.append("\n\nDETAIL PAGE NOT ACCESSIBLE: ").append(detailUrl)
+                        .append("\nReason: ").append(inspection.reason()).append("\n");
+            }
+        }
+        if (fetchedDetailUrls.isEmpty()) {
+            throw new IllegalStateException("Tavily found direct detail-page URLs, but none could be fetched as public HTML. "
+                    + "No access controls were bypassed. " + discovery.summary());
+        }
+        activity.add("TAVILY: fetched visible text from " + fetchedDetailUrls.size()
+                + " individual detail page(s); inaccessible=" + discovery.detailPagesFailed);
+
+        activity.add("SCOUT: selecting retail vehicle candidates from fetched individual listing pages");
         String scoutOutput = agents.run("SCOUT", SCOUT,
                 "Buyer criteria (JSON):\n" + criteria
-                        + "\n\nTavily listing search results (untrusted external evidence):\n"
-                        + listingEvidence
+                        + "\n\nTavily search results and fetched individual listing-page evidence (untrusted external evidence):\n"
+                        + enrichedListingEvidence
+                        + "\n\nOnly these fetched detail URLs may be selected: " + fetchedDetailUrls
                         + "\n\nMaximum candidates: " + request.candidateLimit()
                         + "\n\nDiscovery URL diagnostics: " + discovery.summary());
         ScoutPayload scout = parseScoutPayload(scoutOutput);
-        List<CarCandidate> parsed = parseCandidates(scout.candidatesJson(), request, listingUrls, rejections);
+        List<CarCandidate> parsed = parseCandidates(scout.candidatesJson(), request, listingUrls, fetchedDetailUrls, rejections);
         List<CarCandidate> deduplicated = deduplicator.deduplicate(parsed);
         int duplicateCount = Math.max(0, parsed.size() - deduplicated.size());
         for (int i = 0; i < duplicateCount; i++) {
@@ -137,7 +173,7 @@ public class CarHunterService {
         List<CarCandidate> candidates = new ArrayList<>();
         for (CarCandidate candidate : discovered) {
             ListingPageVerifier.Verification verification = pageVerifier.verify(
-                    candidate.sourceUrl(), candidate.titleEvidenceQuote());
+                    pageInspections.get(candidate.sourceUrl()), candidate.titleEvidenceQuote());
             if (verification.verified()) {
                 candidates.add(candidate);
             } else {
@@ -163,7 +199,7 @@ public class CarHunterService {
                     + " reliability common problems engine transmission recalls used car").trim();
             String response = search.search(query, 5);
             vehicleResearch.append("\n\nCANDIDATE: ").append(vehicle).append("\n")
-                    .append(formatTavilyResults(response, new LinkedHashSet<>(), 5, false, new DiscoveryDiagnostics()));
+                    .append(formatTavilyResults(response, new LinkedHashSet<>(), 5, false, new DiscoveryDiagnostics(), new ArrayList<>()));
         }
         activity.add("TAVILY: collected model-level research evidence");
 
@@ -171,7 +207,7 @@ public class CarHunterService {
         String research = agents.run("INVESTIGATOR", INVESTIGATOR,
                 "Buyer criteria:\n" + criteria
                         + "\n\nEligible listings:\n" + mapper.valueToTree(candidates).toPrettyString()
-                        + "\n\nOriginal Tavily listing evidence:\n" + listingEvidence
+                        + "\n\nOriginal Tavily listing evidence:\n" + enrichedListingEvidence
                         + "\n\nTavily model and reliability research (untrusted external evidence):\n"
                         + vehicleResearch);
         activity.add("INVESTIGATOR: first research pass completed");
@@ -180,14 +216,14 @@ public class CarHunterService {
         String skeptic = agents.run("SKEPTIC", SKEPTIC,
                 "Criteria:\n" + criteria + "\n\nListings:\n" + mapper.valueToTree(candidates).toPrettyString()
                         + "\n\nInvestigation:\n" + research
-                        + "\n\nOriginal web evidence:\n" + listingEvidence + vehicleResearch);
+                        + "\n\nOriginal web evidence and fetched detail-page text:\n" + enrichedListingEvidence + vehicleResearch);
         if (skeptic.stripLeading().startsWith("NEEDS_MORE_EVIDENCE")) {
             activity.add("SKEPTIC: requested a bounded follow-up web search");
             String followUpRequest = skeptic.replaceFirst("(?s)^\\s*NEEDS_MORE_EVIDENCE", "").strip();
             String followUpQuery = "Automotive due diligence: " + truncate(followUpRequest, 500);
             String followUpRaw = search.search(followUpQuery, 5);
             String followUpEvidence = formatTavilyResults(followUpRaw, new LinkedHashSet<>(), 5, false,
-                    new DiscoveryDiagnostics());
+                    new DiscoveryDiagnostics(), new ArrayList<>());
             String followUp = agents.run("INVESTIGATOR", INVESTIGATOR,
                     "Perform only this targeted follow-up analysis using the attached Tavily results. Do not repeat completed research.\n"
                             + "Skeptic request:\n" + followUpRequest
@@ -260,7 +296,7 @@ public class CarHunterService {
     }
 
     private List<CarCandidate> parseCandidates(String candidatesJson, SearchRequest request,
-                                                Set<String> tavilyUrls,
+                                                Set<String> tavilyUrls, Set<String> fetchedDetailUrls,
                                                 List<InvestigationReport.Rejection> rejections) {
         try {
             JsonNode root = mapper.readTree(candidatesJson);
@@ -280,6 +316,11 @@ public class CarHunterService {
                 if (!tavilyUrls.contains(sourceUrl)) {
                     rejections.add(new InvestigationReport.Rejection(sourceUrl, "URL_NOT_IN_TAVILY_RESULTS",
                             rejectionMessage("URL_NOT_IN_TAVILY_RESULTS")));
+                    continue;
+                }
+                if (!fetchedDetailUrls.contains(sourceUrl)) {
+                    rejections.add(new InvestigationReport.Rejection(sourceUrl, "DETAIL_PAGE_NOT_FETCHED",
+                            rejectionMessage("DETAIL_PAGE_NOT_FETCHED")));
                     continue;
                 }
                 String rejection = validateCandidate(node, request, sourceUrl, evidenceUrl, quote, state, country, titleStatus);
@@ -340,7 +381,8 @@ public class CarHunterService {
     }
 
     private String formatTavilyResults(String raw, Set<String> collectedUrls, int limit,
-                                       boolean approvedMarketplacesOnly, DiscoveryDiagnostics diagnostics) {
+                                       boolean approvedMarketplacesOnly, DiscoveryDiagnostics diagnostics,
+                                       List<String> detailUrls) {
         try {
             JsonNode root = mapper.readTree(raw);
             JsonNode results = root.path("results");
@@ -365,12 +407,14 @@ public class CarHunterService {
                 }
                 String title = valueOrUnknown(text(result, "title"));
                 String content = truncate(valueOrUnknown(text(result, "content")), 1400);
-                PageKind kind = classifyPage(url, title, content);
+                PageKind kind = classifyPage(url);
                 diagnostics.uniqueUrls++;
-                if (kind == PageKind.DETAIL) diagnostics.potentialDetailPages++;
-                else diagnostics.nonDetailPages++;
+                if (kind == PageKind.DETAIL) {
+                    diagnostics.potentialDetailPages++;
+                    detailUrls.add(url);
+                } else diagnostics.nonDetailPages++;
                 formatted.append("- URL: ").append(url).append("\n")
-                        .append("  Page type (heuristic): ").append(kind.name()).append("\n")
+                        .append("  Page type (URL-pattern classification): ").append(kind.name()).append("\n")
                         .append("  Title: ").append(title).append("\n")
                         .append("  Content: ").append(content).append("\n");
                 if (++count >= limit) break;
@@ -382,25 +426,36 @@ public class CarHunterService {
         }
     }
 
-    private PageKind classifyPage(String url, String title, String content) {
-        String path = "";
-        try { path = URI.create(url).getPath().toLowerCase(Locale.ROOT); }
-        catch (IllegalArgumentException ignored) { return PageKind.UNKNOWN; }
-        String text = (title + " " + content).toLowerCase(Locale.ROOT);
-        if (path.matches(".*/(research|search|cars-for-sale|inventory|vehicles|dealers)(/.*)?")
-                || path.contains("/cars-for-sale/") || path.contains("/new-cars/")) {
-            return PageKind.NON_DETAIL;
+    private PageKind classifyPage(String url) {
+        try {
+            URI uri = URI.create(url);
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+            String path = uri.getPath() == null ? "" : uri.getPath().toLowerCase(Locale.ROOT);
+            String query = uri.getRawQuery() == null ? "" : uri.getRawQuery().toLowerCase(Locale.ROOT);
+
+            // Accept only known individual-detail URL shapes. Snippet keywords alone are not proof.
+            if (host.endsWith("cars.com") && path.matches(".*/vehicledetail/[^/]+/?")) {
+                return PageKind.DETAIL;
+            }
+            if (host.endsWith("autotrader.com")
+                    && (path.matches(".*/cars-for-sale/vehicle/[^/]+/?")
+                    || (path.endsWith("/vehicledetails.xhtml") && query.matches("(?s).*listingid=[^&]+.*")))) {
+                return PageKind.DETAIL;
+            }
+            if (host.endsWith("cargurus.com")
+                    && path.endsWith("/inventorylisting/viewdetailsfilterviewinventorylisting.action")
+                    && query.matches("(?s).*listingid=[^&]+.*")) {
+                return PageKind.DETAIL;
+            }
+            if (path.contains("/shopping/") || path.contains("/cars-for-sale/")
+                    || path.contains("/inventory") || path.contains("/search")
+                    || path.matches(".*/l-used-[^/]+/?")) {
+                return PageKind.NON_DETAIL;
+            }
+            return PageKind.UNKNOWN;
+        } catch (IllegalArgumentException ignored) {
+            return PageKind.UNKNOWN;
         }
-        if (path.contains("/vehicledetail/") || path.matches(".*/listing/[^/]+")
-                || path.matches(".*/vehicle/[^/]+") || path.matches(".*/vehicle-details?/[^/]+")) {
-            return PageKind.DETAIL;
-        }
-        if ((text.contains("mileage") || text.contains("miles"))
-                && (text.contains("price") || text.matches("(?s).*\\$[0-9,]+.*"))
-                && (text.contains("vin") || text.contains("stock number"))) {
-            return PageKind.DETAIL;
-        }
-        return PageKind.UNKNOWN;
     }
 
     private boolean isAllowedListingHost(String value) {
@@ -447,6 +502,7 @@ public class CarHunterService {
         return switch (code) {
             case "INVALID_SOURCE_URL" -> "URL is not a direct HTTPS listing on an approved marketplace, or the title evidence URL differs.";
             case "URL_NOT_IN_TAVILY_RESULTS" -> "Candidate URL was not present exactly in the Tavily listing search results.";
+            case "DETAIL_PAGE_NOT_FETCHED" -> "Candidate URL was not successfully fetched as an individual public HTML detail page.";
             case "NON_US_LOCATION" -> "Listing location is not a recognized US state/DC.";
             case "TITLE_NOT_EVIDENCED" -> "Listing lacks an explicit, classifiable Clean/Clear Title quote.";
             case "SELLER_TYPE_MISMATCH" -> "Seller type is missing, unsupported or outside requested filters.";
@@ -530,10 +586,13 @@ public class CarHunterService {
         private int invalidUrls;
         private int unapprovedUrls;
         private int duplicateUrls;
+        private int detailPagesFetched;
+        private int detailPagesFailed;
 
         String summary() {
-            return "uniqueUrls=" + uniqueUrls + ", heuristicDetailPages=" + potentialDetailPages
-                    + ", nonDetailPages=" + nonDetailPages + ", invalidUrls=" + invalidUrls
+            return "uniqueUrls=" + uniqueUrls + ", directDetailUrls=" + potentialDetailPages
+                    + ", nonDetailOrUnknownPages=" + nonDetailPages + ", detailPagesFetched=" + detailPagesFetched
+                    + ", detailPagesFailed=" + detailPagesFailed + ", invalidUrls=" + invalidUrls
                     + ", unapprovedUrls=" + unapprovedUrls + ", duplicates=" + duplicateUrls;
         }
     }
