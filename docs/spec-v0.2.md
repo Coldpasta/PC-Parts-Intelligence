@@ -1,3 +1,5 @@
+> **ARCHIVED / NOT CURRENT PRODUCT SCOPE (2026-11-29):** This document describes the former Car Hunter US-vehicle-import direction. The repository has pivoted to **PC Parts Intelligence**. For current product scope and agent workflow, use [PC Parts MVP](./pc-parts-mvp.md) and the repository [README](../README.md). Do not implement this Car Hunter specification for the current product.
+
 # CAR HUNTER — Product Specification v0.2
 
 **Status:** Draft for implementation  
