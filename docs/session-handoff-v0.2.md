@@ -1,3 +1,5 @@
+> **HISTORICAL / SUPERSEDED (2026-11-29):** This document tracks the former Car Hunter vehicle-import product. The current repository direction is **PC Parts Intelligence**. Use [PC Parts MVP](./pc-parts-mvp.md) and [README](../README.md) for current scope and agent roles. Retained for historical context only.
+
 # Car Hunter — session handoff (v0.2)
 
 Updated: 2026-11-29
