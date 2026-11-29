@@ -22,5 +22,5 @@ public class InvestigationController {
     }
 
     @GetMapping("/health")
-    public Map<String, String> health() { return Map.of("status", "UP", "application", "CAR HUNTER"); }
+    public Map<String, String> health() { return Map.of("status", "UP", "application", "PC PARTS INTELLIGENCE"); }
 }
