@@ -66,4 +66,35 @@ class ListingPageVerifierTest {
         assertFalse(result.verified());
         assertTrue(result.reason().contains("approved HTTPS marketplace hosts"));
     }
+
+    @Test
+    void rejectsAutotraderUnavailablePageDespiteHttp200HtmlResponse() {
+        String errorPage = "Autotrader - page unavailable. We're sorry for any inconvenience. "
+                + "Our engineers will investigate your issue. Incident Number: 18.42";
+        String reason = verifier.listingContentRejection(errorPage);
+        assertNotNull(reason);
+        assertTrue(reason.contains("error/unavailable page"));
+    }
+
+    @Test
+    void rejectsGenericHtmlWithoutVehicleSpecificListingSignals() {
+        String genericPage = "Welcome to Autotrader. Search thousands of cars. "
+                + "Browse inventory and find your next vehicle.";
+        String reason = verifier.listingContentRejection(genericPage);
+        assertNotNull(reason);
+        assertTrue(reason.contains("not contain enough vehicle-specific listing information"));
+    }
+
+    @Test
+    void acceptsVehicleListingWithYearAndMileageSignals() {
+        String listing = "Used 2022 Toyota RAV4 Hybrid. Clean Title. 50,000 miles.";
+        assertNull(verifier.listingContentRejection(listing));
+    }
+
+    @Test
+    void acceptsVehicleListingWithVinAndPriceSignals() {
+        String listing = "Vehicle details VIN 1HGCM82633A004352. Asking price $24,000.";
+        assertNull(verifier.listingContentRejection(listing));
+    }
+
 }
