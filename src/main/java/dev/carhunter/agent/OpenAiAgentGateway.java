@@ -70,6 +70,15 @@ public class OpenAiAgentGateway implements AgentGateway {
         }
 
         JsonNode root = mapper.readTree(response);
+        List<String> outputTypes = new ArrayList<>();
+        for (JsonNode item : root.path("output")) {
+            outputTypes.add(item.path("type").asText("unknown"));
+        }
+        String responseStatus = root.path("status").asText("unknown");
+        if (!"completed".equals(responseStatus) && !"unknown".equals(responseStatus)) {
+            throw new IllegalStateException("OpenAI response did not complete. " + diagnostics(root, outputTypes));
+        }
+
         JsonNode direct = root.path("output_text");
         if (direct.isTextual() && !direct.asText().isBlank()) {
             return direct.asText();
@@ -77,10 +86,7 @@ public class OpenAiAgentGateway implements AgentGateway {
 
         List<String> textParts = new ArrayList<>();
         List<String> refusals = new ArrayList<>();
-        List<String> outputTypes = new ArrayList<>();
         for (JsonNode item : root.path("output")) {
-            String itemType = item.path("type").asText("unknown");
-            outputTypes.add(itemType);
             for (JsonNode content : item.path("content")) {
                 String contentType = content.path("type").asText("");
                 if ("output_text".equals(contentType)) {
