@@ -26,13 +26,21 @@ Evidence-grounded PC component research assistant. The application searches Poli
 
 The response contains verified offers, source evidence, investigation, skeptic review, recommendation, activity trace and search diagnostics.
 
-## Agents
+## Agent workflow
 
-1. **SCOUT** extracts candidate offers from bounded Tavily search content.
+1. **SCOUT** extracts candidate offers as JSON from bounded Tavily evidence.
 2. **Deterministic validation** checks category, URL provenance, HTTPS, exact price evidence and availability evidence.
-3. **INVESTIGATOR** compares accepted offers against the user's stated goal.
+3. **INVESTIGATOR** compares accepted offers to user criteria.
 4. **SKEPTIC** challenges stale sources, weak evidence and unsupported assumptions.
 5. **DECISION** creates an evidence-qualified shortlist.
+
+These are sequential roles in one bounded investigation, not autonomous background agents. Deterministic validation remains outside the LLM workflow and cannot be overridden by agent output.
+
+## OpenAI integration diagnostics
+
+The application uses the OpenAI Responses API. The configured base URL must be the Sprite connector base path without a trailing `/v1`, because the Java client appends `/v1/responses`. Configure `OPENAI_BASE_URL`, `OPENAI_API_KEY` (placeholder `sprites` for the connector) and `OPENAI_MODEL`.
+
+Agent requests set low reasoning effort to reserve output budget for structured role output. If a response contains no text, the gateway reports response ID, status, incomplete reason, output item types and token usage. It does not log the full prompt or raw response.
 
 ## Important limitations
 
@@ -40,7 +48,7 @@ This is a research MVP, not a complete PC configurator. It currently researches 
 
 ## Configuration
 
-- `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`
+- `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `OPENAI_MAX_OUTPUT_TOKENS`
 - `TAVILY_BASE_URL` (existing Fly.io Tavily Connector base URL, without `/search`)
 - `SERVER_PORT` (default 8080)
 
