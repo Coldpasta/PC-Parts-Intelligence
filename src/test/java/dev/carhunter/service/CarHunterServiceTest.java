@@ -87,7 +87,8 @@ class CarHunterServiceTest {
         assertTrue(report.scoutDiagnostics().rejections().isEmpty());
         verify(search, times(13)).search(anyString(), anyInt());
         verify(agents, times(1)).run(eq("SCOUT"), anyString(),
-                argThat(context -> context.contains("Tavily listing search results")
+                argThat(context -> context.contains("fetched individual listing-page evidence")
+                        && context.contains("2022 Toyota RAV4 Hybrid dealer listing")
                         && context.contains("https://www.cars.com/vehicledetail/123")));
         verify(agents, times(1)).run(eq("INVESTIGATOR"), anyString(), anyString());
         verify(agents, times(1)).run(eq("SKEPTIC"), anyString(), anyString());

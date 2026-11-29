@@ -212,7 +212,7 @@ public class CarHunterService {
         String skeptic = agents.run("SKEPTIC", SKEPTIC,
                 "Criteria:\n" + criteria + "\n\nListings:\n" + mapper.valueToTree(candidates).toPrettyString()
                         + "\n\nInvestigation:\n" + research
-                        + "\n\nOriginal web evidence:\n" + listingEvidence + vehicleResearch);
+                        + "\n\nOriginal web evidence and fetched detail-page text:\n" + enrichedListingEvidence + vehicleResearch);
         if (skeptic.stripLeading().startsWith("NEEDS_MORE_EVIDENCE")) {
             activity.add("SKEPTIC: requested a bounded follow-up web search");
             String followUpRequest = skeptic.replaceFirst("(?s)^\\s*NEEDS_MORE_EVIDENCE", "").strip();
