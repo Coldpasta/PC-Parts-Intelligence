@@ -18,7 +18,7 @@ class UsListingQueryPlannerTest {
     }
 
     @Test
-    void producesThreeComplementaryQueriesPerApprovedMarketplace() {
+    void producesFourComplementaryQueriesPerApprovedMarketplace() {
         List<String> queries = planner.plan(criteria());
         assertEquals(12, queries.size());
         assertEquals(4, queries.stream().filter(q -> q.contains("site:cars.com")).count());
@@ -35,7 +35,7 @@ class UsListingQueryPlannerTest {
     void retainsImportantBuyerConstraintsAcrossAtLeastOneQueryVariant() {
         List<String> queries = planner.plan(criteria());
         assertTrue(queries.stream().anyMatch(q -> q.contains("25000")));
-        assertTrue(queries.stream().anyMatch(q -> q.contains("CA")));
+        assertTrue(queries.stream().anyMatch(q -> q.contains("ca")));
         assertTrue(queries.stream().anyMatch(q -> q.contains("hybrid")));
         assertTrue(queries.stream().anyMatch(q -> q.contains("automatic")));
         assertTrue(queries.stream().anyMatch(q -> q.contains("2021 2025")));

@@ -195,7 +195,7 @@ public class CarHunterService {
                     + " reliability common problems engine transmission recalls used car").trim();
             String response = search.search(query, 5);
             vehicleResearch.append("\n\nCANDIDATE: ").append(vehicle).append("\n")
-                    .append(formatTavilyResults(response, new LinkedHashSet<>(), 5, false, new DiscoveryDiagnostics()));
+                    .append(formatTavilyResults(response, new LinkedHashSet<>(), 5, false, new DiscoveryDiagnostics(), new ArrayList<>()));
         }
         activity.add("TAVILY: collected model-level research evidence");
 
