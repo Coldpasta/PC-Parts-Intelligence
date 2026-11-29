@@ -151,6 +151,7 @@ public class PcPartsIntelligenceService {
         String searchableText = normalizeProductText(source.title() + " " + source.content());
         String normalizedProduct = normalizeProductText(o.productName());
         if (normalizedProduct.isBlank() || !searchableText.contains(normalizedProduct)) return null;
+        if (!searchableText.contains(normalizeProductText(o.seller()))) return null;
         if (!normalize(source.content()).contains(normalize(o.priceEvidence()))) return null;
 
         Matcher matcher = PRICE.matcher(o.priceEvidence());
