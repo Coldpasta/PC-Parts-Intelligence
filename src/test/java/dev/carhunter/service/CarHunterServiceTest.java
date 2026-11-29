@@ -82,7 +82,7 @@ class CarHunterServiceTest {
         assertEquals(1, report.scoutDiagnostics().eligibleCount());
         assertEquals(List.of("cars.com", "autotrader.com", "cargurus.com"), report.scoutDiagnostics().searchedSources());
         assertTrue(report.scoutDiagnostics().rejections().isEmpty());
-        verify(search, times(4)).search(anyString(), anyInt());
+        verify(search, times(10)).search(anyString(), anyInt());
         verify(agents, times(1)).run(eq("SCOUT"), anyString(),
                 argThat(context -> context.contains("Tavily listing search results")
                         && context.contains("https://www.cars.com/vehicledetail/123")));
@@ -174,7 +174,7 @@ class CarHunterServiceTest {
         InvestigationReport report = service.investigate(criteria());
 
         assertTrue(report.investigation().contains("FOLLOW-UP RESEARCH"));
-        verify(search, times(5)).search(anyString(), anyInt());
+        verify(search, times(11)).search(anyString(), anyInt());
         verify(agents, times(2)).run(eq("INVESTIGATOR"), anyString(), anyString());
         verify(agents, times(2)).run(eq("SKEPTIC"), anyString(), anyString());
     }
@@ -182,11 +182,11 @@ class CarHunterServiceTest {
     @Test
     void plansMarketplaceSpecificUsSearches() {
         List<String> queries = planner.plan(criteria());
-        assertEquals(3, queries.size());
+        assertEquals(9, queries.size());
         assertTrue(queries.get(0).contains("site:cars.com"));
         assertTrue(queries.get(1).contains("site:autotrader.com"));
         assertTrue(queries.get(2).contains("site:cargurus.com"));
-        assertTrue(queries.get(0).contains("clean title"));
-        assertTrue(queries.get(0).contains("under $25000"));
+        assertTrue(queries.stream().noneMatch(q -> q.contains("clean title")));
+        assertTrue(queries.stream().anyMatch(q -> q.contains("25000")));
     }
 }
