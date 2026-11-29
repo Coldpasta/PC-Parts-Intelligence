@@ -20,10 +20,10 @@ class UsListingQueryPlannerTest {
     @Test
     void producesThreeComplementaryQueriesPerApprovedMarketplace() {
         List<String> queries = planner.plan(criteria());
-        assertEquals(9, queries.size());
-        assertEquals(3, queries.stream().filter(q -> q.contains("site:cars.com")).count());
-        assertEquals(3, queries.stream().filter(q -> q.contains("site:autotrader.com")).count());
-        assertEquals(3, queries.stream().filter(q -> q.contains("site:cargurus.com")).count());
+        assertEquals(12, queries.size());
+        assertEquals(4, queries.stream().filter(q -> q.contains("site:cars.com")).count());
+        assertEquals(4, queries.stream().filter(q -> q.contains("site:autotrader.com")).count());
+        assertEquals(4, queries.stream().filter(q -> q.contains("site:cargurus.com")).count());
     }
 
     @Test
@@ -38,7 +38,9 @@ class UsListingQueryPlannerTest {
         assertTrue(queries.stream().anyMatch(q -> q.contains("CA")));
         assertTrue(queries.stream().anyMatch(q -> q.contains("hybrid")));
         assertTrue(queries.stream().anyMatch(q -> q.contains("automatic")));
-        assertTrue(queries.stream().anyMatch(q -> q.contains("2021..2025")));
+        assertTrue(queries.stream().anyMatch(q -> q.contains("2021 2025")));
+        assertTrue(queries.stream().anyMatch(q -> q.contains("\"toyota rav4 hybrid\"")));
+        assertTrue(queries.stream().anyMatch(q -> q.contains("vin mileage price")));
     }
 
     @Test

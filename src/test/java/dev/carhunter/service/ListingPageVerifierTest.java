@@ -17,6 +17,14 @@ class ListingPageVerifierTest {
     }
 
     @Test
+    void refusesUnapprovedHostsDuringPageInspectionWithoutMakingRequest() {
+        ListingPageVerifier.PageInspection result = verifier.inspect("https://example.com/vehicle/123");
+        assertFalse(result.fetched());
+        assertTrue(result.reason().contains("approved HTTPS marketplace hosts"));
+        assertTrue(result.visibleText().isBlank());
+    }
+
+    @Test
     void refusesNonHttpsListingUrls() {
         ListingPageVerifier.Verification result =
                 verifier.verify("http://cars.com/vehicledetail/123", "Clean title");

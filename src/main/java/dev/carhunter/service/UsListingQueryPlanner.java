@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Builds a small set of complementary, bounded searches. Discovery queries deliberately
- * avoid evidence requirements (such as Clean Title); evidence is checked after discovery.
+ * Builds complementary marketplace searches aimed at individual retail vehicle detail pages.
+ * Title evidence is deliberately checked after discovery, not used as a discovery prerequisite.
  */
 @Component
 public class UsListingQueryPlanner {
@@ -22,50 +22,52 @@ public class UsListingQueryPlanner {
     public List<String> plan(SearchRequest request) {
         String vehicle = join(request.make(), request.model());
         if (vehicle.isBlank()) vehicle = "used car";
+        String fuel = request.fuel() == null || request.fuel().isEmpty()
+                ? "" : String.join(" ", request.fuel());
+        String transmission = blankToEmpty(request.transmission());
+        String location = join(request.usState(), request.usZipCode());
+        String years = yearHint(request);
+        String budget = request.budgetAmount() == null ? "" : "under $" + request.budgetAmount().toPlainString();
 
-        List<String> core = new ArrayList<>();
-        core.add(vehicle);
-        core.add("for sale");
-        if (request.minYear() != null || request.maxYear() != null) {
-            if (request.minYear() != null && request.maxYear() != null) {
-                core.add(request.minYear() + ".." + request.maxYear());
-            } else if (request.minYear() != null) {
-                core.add(String.valueOf(request.minYear()));
-            } else {
-                core.add(String.valueOf(request.maxYear()));
-            }
-        }
-        if (request.usState() != null && !request.usState().isBlank()) core.add(request.usState());
-        if (request.usZipCode() != null && !request.usZipCode().isBlank()) core.add(request.usZipCode());
-        if (request.fuel() != null && !request.fuel().isEmpty()) core.add(String.join(" ", request.fuel()));
-        if (request.transmission() != null && !request.transmission().isBlank()) core.add(request.transmission());
+        String primary = join(vehicle, fuel, transmission, years, "used for sale", location, budget);
+        String exactVehicle = quoteVehicle(vehicle, fuel);
+        String detailIntent = join(exactVehicle, years, "individual vehicle listing VIN mileage price");
+        String dealerInventoryIntent = join(exactVehicle, years, "dealer inventory vehicle details stock number VIN", location);
+        String priceIntent = join(exactVehicle, years, "used vehicle for sale", budget, "mileage", location);
 
-        String primary = String.join(" ", core);
-        String detailIntent = vehicle + " " + yearHint(request) + " vehicle listing details price mileage VIN";
-        String priceIntent = vehicle + " for sale under $" + request.budgetAmount().toPlainString()
-                + (request.usState() == null || request.usState().isBlank() ? "" : " " + request.usState());
-
-        List<String> variants = List.of(primary, detailIntent, priceIntent);
+        List<String> variants = List.of(primary, detailIntent, dealerInventoryIntent, priceIntent);
         List<String> queries = new ArrayList<>();
         for (String marketplace : MARKETPLACES) {
             for (String variant : variants) {
-                queries.add((marketplace + " " + variant).trim());
+                queries.add((marketplace + " " + variant).trim().replaceAll("\\s+", " "));
             }
         }
         return List.copyOf(queries);
     }
 
+    private String quoteVehicle(String vehicle, String fuel) {
+        String name = join(vehicle, fuel);
+        return name.isBlank() ? "\"used car\"" : "\"" + name + "\"";
+    }
+
     private String yearHint(SearchRequest request) {
         if (request.minYear() != null && request.maxYear() != null) {
-            return request.minYear() + ".." + request.maxYear();
+            return request.minYear() + " " + request.maxYear();
         }
         if (request.minYear() != null) return String.valueOf(request.minYear());
         if (request.maxYear() != null) return String.valueOf(request.maxYear());
         return "";
     }
 
-    private String join(String make, String model) {
-        return ((make == null ? "" : make.trim()) + " " + (model == null ? "" : model.trim()))
-                .trim().toLowerCase(Locale.ROOT);
+    private String join(String... values) {
+        return java.util.Arrays.stream(values)
+                .filter(value -> value != null && !value.isBlank())
+                .map(value -> value.trim().toLowerCase(Locale.ROOT))
+                .reduce((left, right) -> left + " " + right)
+                .orElse("");
+    }
+
+    private String blankToEmpty(String value) {
+        return value == null ? "" : value;
     }
 }

@@ -28,6 +28,9 @@ class CarHunterServiceTest {
     @BeforeEach
     void configureTavilyResults() {
         when(search.search(anyString(), anyInt())).thenReturn(tavilyListingResults());
+        when(pageVerifier.inspect(anyString())).thenReturn(new ListingPageVerifier.PageInspection(
+                true, "2022 Toyota RAV4 Hybrid dealer listing price $24000 mileage 50000 VIN Clean title",
+                "Visible page text extracted.", java.time.Instant.parse("2026-11-24T00:00:00Z")));
     }
 
     private String tavilyListingResults() {
@@ -82,7 +85,7 @@ class CarHunterServiceTest {
         assertEquals(1, report.scoutDiagnostics().eligibleCount());
         assertEquals(List.of("cars.com", "autotrader.com", "cargurus.com"), report.scoutDiagnostics().searchedSources());
         assertTrue(report.scoutDiagnostics().rejections().isEmpty());
-        verify(search, times(10)).search(anyString(), anyInt());
+        verify(search, times(13)).search(anyString(), anyInt());
         verify(agents, times(1)).run(eq("SCOUT"), anyString(),
                 argThat(context -> context.contains("Tavily listing search results")
                         && context.contains("https://www.cars.com/vehicledetail/123")));
@@ -174,18 +177,34 @@ class CarHunterServiceTest {
         InvestigationReport report = service.investigate(criteria());
 
         assertTrue(report.investigation().contains("FOLLOW-UP RESEARCH"));
-        verify(search, times(11)).search(anyString(), anyInt());
+        verify(search, times(14)).search(anyString(), anyInt());
         verify(agents, times(2)).run(eq("INVESTIGATOR"), anyString(), anyString());
         verify(agents, times(2)).run(eq("SKEPTIC"), anyString(), anyString());
     }
 
     @Test
+    void doesNotSendCategorySearchPagesToScoutAsVehicleListings() {
+        when(search.search(anyString(), anyInt())).thenReturn("""
+                {"results":[
+                  {"url":"https://www.cars.com/shopping/toyota-rav4_hybrid-2024",
+                   "title":"Toyota RAV4 Hybrid for sale",
+                   "content":"Vehicle results with price, mileage and VIN fields."}
+                ]}
+                """);
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> service.investigate(criteria()));
+        assertTrue(error.getMessage().contains("no direct individual vehicle detail-page URLs"));
+        verify(agents, never()).run(eq("SCOUT"), anyString(), anyString());
+        verify(pageVerifier, never()).inspect(anyString());
+    }
+
+    @Test
     void plansMarketplaceSpecificUsSearches() {
         List<String> queries = planner.plan(criteria());
-        assertEquals(9, queries.size());
-        assertEquals(3, queries.stream().filter(q -> q.contains("site:cars.com")).count());
-        assertEquals(3, queries.stream().filter(q -> q.contains("site:autotrader.com")).count());
-        assertEquals(3, queries.stream().filter(q -> q.contains("site:cargurus.com")).count());
+        assertEquals(12, queries.size());
+        assertEquals(4, queries.stream().filter(q -> q.contains("site:cars.com")).count());
+        assertEquals(4, queries.stream().filter(q -> q.contains("site:autotrader.com")).count());
+        assertEquals(4, queries.stream().filter(q -> q.contains("site:cargurus.com")).count());
         assertTrue(queries.stream().noneMatch(q -> q.contains("clean title")));
         assertTrue(queries.stream().anyMatch(q -> q.contains("25000")));
     }
