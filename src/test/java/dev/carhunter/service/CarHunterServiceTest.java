@@ -183,9 +183,9 @@ class CarHunterServiceTest {
     void plansMarketplaceSpecificUsSearches() {
         List<String> queries = planner.plan(criteria());
         assertEquals(9, queries.size());
-        assertTrue(queries.get(0).contains("site:cars.com"));
-        assertTrue(queries.get(1).contains("site:autotrader.com"));
-        assertTrue(queries.get(2).contains("site:cargurus.com"));
+        assertEquals(3, queries.stream().filter(q -> q.contains("site:cars.com")).count());
+        assertEquals(3, queries.stream().filter(q -> q.contains("site:autotrader.com")).count());
+        assertEquals(3, queries.stream().filter(q -> q.contains("site:cargurus.com")).count());
         assertTrue(queries.stream().noneMatch(q -> q.contains("clean title")));
         assertTrue(queries.stream().anyMatch(q -> q.contains("25000")));
     }
