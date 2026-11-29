@@ -84,9 +84,11 @@ class PcPartsIntelligenceServiceTest {
     void rejectsCeneoCategoryPageEvenWhenPriceMatches() {
         AgentGateway agents = mock(AgentGateway.class);
         TavilySearchGateway tavily = mock(TavilySearchGateway.class);
-        when(tavily.search(anyString(), anyInt())).thenReturn("""
-            {"results":[{"title":"Pamięci RAM DDR5 32GB 6000MHz","url":"https://www.ceneo.pl/Pamieci_RAM/Czestotliwosc:6000MHz/Pojemnosc:32GB/Typ_pamieci:DDR5.htm","content":"Team Group Vulcan DDR5 32GB 6000MHz CL38. Cena 3 040,14 zł."}]}
-            """);
+        when(tavily.search(anyString(), anyInt())).thenAnswer(invocation ->
+            invocation.<String>getArgument(0).contains("pamięć RAM") ? """
+                {"results":[{"title":"Pamięci RAM DDR5 32GB 6000MHz","url":"https://www.ceneo.pl/Pamieci_RAM/Czestotliwosc:6000MHz/Pojemnosc:32GB/Typ_pamieci:DDR5.htm","content":"Team Group Vulcan DDR5 32GB 6000MHz CL38. Cena 3 040,14 zł."}]}
+                """ : "{\"results\":[]}");
+
         when(agents.run(eq("SCOUT"), anyString(), anyString())).thenReturn("""
             [{"category":"RAM","productName":"Team Group Vulcan DDR5 32GB 6000MHz CL38","seller":"Ceneo",
               "pricePln":3040.14,"availability":"UNKNOWN","keySpecs":[],"sourceUrl":"https://www.ceneo.pl/Pamieci_RAM/Czestotliwosc:6000MHz/Pojemnosc:32GB/Typ_pamieci:DDR5.htm",
@@ -103,9 +105,11 @@ class PcPartsIntelligenceServiceTest {
     void rejectsOfferWhenSourceCategoryDoesNotMatch() {
         AgentGateway agents = mock(AgentGateway.class);
         TavilySearchGateway tavily = mock(TavilySearchGateway.class);
-        when(tavily.search(anyString(), anyInt())).thenReturn("""
-            {"results":[{"title":"Kingston NV3 2TB","url":"https://shop.example.com/nv3","content":"Kingston NV3 2TB 1 279 zł"}]}
-            """);
+        when(tavily.search(anyString(), anyInt())).thenAnswer(invocation ->
+            invocation.<String>getArgument(0).contains("dysk SSD") ? """
+                {"results":[{"title":"Kingston NV3 2TB","url":"https://shop.example.com/nv3","content":"Kingston NV3 2TB 1 279 zł"}]}
+                """ : "{\"results\":[]}");
+
         when(agents.run(eq("SCOUT"), anyString(), anyString())).thenReturn("""
             [{"category":"GPU","productName":"Kingston NV3 2TB","seller":"Shop","pricePln":1279,
               "availability":"UNKNOWN","keySpecs":[],"sourceUrl":"https://shop.example.com/nv3",
