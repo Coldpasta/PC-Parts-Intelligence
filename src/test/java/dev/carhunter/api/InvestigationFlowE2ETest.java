@@ -92,8 +92,8 @@ class InvestigationFlowE2ETest {
         assertTrue(response.getBody().contains("Toyota RAV4"));
         assertTrue(response.getBody().contains("Inspect the vehicle before purchase"));
 
-        assertEquals(4, TAVILY_REQUESTS.size(),
-                "Expected three marketplace discovery calls and one candidate research call");
+        assertEquals(10, TAVILY_REQUESTS.size(),
+                "Expected nine marketplace discovery calls and one candidate research call");
         assertEquals(List.of("SCOUT", "INVESTIGATOR", "SKEPTIC", "DECISION"), OPENAI_ROLES);
         assertTrue(OPENAI_PATHS.stream().allMatch("/v1/responses"::equals));
         assertTrue(OPENAI_AUTH_HEADERS.stream().allMatch("Bearer integration-test-key"::equals));
