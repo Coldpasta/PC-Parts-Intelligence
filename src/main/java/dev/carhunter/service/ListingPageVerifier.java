@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -29,6 +30,18 @@ public class ListingPageVerifier {
     private static final Pattern NON_VISIBLE = Pattern.compile(
             "(?is)<(script|style|noscript|svg|template)[^>]*>.*?</\\1>|<!--.*?-->");
     private static final Pattern TAGS = Pattern.compile("(?s)<[^>]+>");
+    private static final Pattern VIN = Pattern.compile("\\b[A-HJ-NPR-Z0-9]{17}\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern YEAR = Pattern.compile("\\b(?:19[89]\\d|20[0-3]\\d)\\b");
+    private static final Pattern PRICE = Pattern.compile("(?:\\$\\s?\\d{1,3}(?:,\\d{3})+|\\$\\s?\\d{4,6}|\\bUSD\\s?\\d{4,6}\\b)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MILEAGE = Pattern.compile("\\b\\d{1,3}(?:,\\d{3})*\\s?(?:miles|mi)\\b", Pattern.CASE_INSENSITIVE);
+    private static final Pattern VEHICLE_ATTRIBUTE = Pattern.compile(
+            "\\b(?:mileage|odometer|transmission|drivetrain|fuel type|stock number|vehicle details|vehicle history|engine|for sale)\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final List<String> MARKETPLACE_ERROR_MARKERS = List.of(
+            "page unavailable", "site is currently unavailable", "currently unavailable",
+            "temporarily unavailable", "incident number", "access denied", "request blocked",
+            "verify you are human", "unusual traffic", "captcha", "service unavailable",
+            "our engineers will investigate your issue");
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .followRedirects(HttpClient.Redirect.NEVER)
@@ -72,7 +85,11 @@ public class ListingPageVerifier {
                 if (visibleText.isBlank()) {
                     return PageInspection.failed("Marketplace HTML contained no extractable visible text.");
                 }
-                return new PageInspection(true, visibleText, "Visible page text extracted.", Instant.now());
+                String contentRejection = listingContentRejection(visibleText);
+                if (contentRejection != null) {
+                    return PageInspection.failed(contentRejection);
+                }
+                return new PageInspection(true, visibleText, "Vehicle listing content extracted.", Instant.now());
             }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -80,6 +97,34 @@ public class ListingPageVerifier {
         } catch (Exception ex) {
             return PageInspection.failed("Listing page could not be inspected: " + ex.getClass().getSimpleName() + ".");
         }
+    }
+
+    /**
+     * Returns a failure reason when visible HTML is a marketplace error page or lacks
+     * enough independent vehicle-specific signals to be treated as an individual listing.
+     * Package-private so the content gate can be tested without live marketplace requests.
+     */
+    String listingContentRejection(String visibleText) {
+        String normalized = normalize(visibleText);
+        if (normalized.isBlank()) {
+            return "Marketplace HTML contained no extractable visible text.";
+        }
+        if (MARKETPLACE_ERROR_MARKERS.stream().anyMatch(normalized::contains)) {
+            return "Marketplace returned an error/unavailable page instead of a vehicle listing.";
+        }
+
+        int signals = 0;
+        boolean hasVehicleIdentifier = VIN.matcher(visibleText).find() || YEAR.matcher(visibleText).find();
+        if (hasVehicleIdentifier) signals++;
+        if (PRICE.matcher(visibleText).find()) signals++;
+        if (MILEAGE.matcher(visibleText).find()) signals++;
+        if (VEHICLE_ATTRIBUTE.matcher(visibleText).find()) signals++;
+
+        if (signals < 2) {
+            return "Marketplace HTML did not contain enough vehicle-specific listing information "
+                    + "(expected at least two independent signals such as year, VIN, price or mileage).";
+        }
+        return null;
     }
 
     public Verification verify(String listingUrl, String expectedQuote) {

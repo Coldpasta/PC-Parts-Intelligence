@@ -219,4 +219,33 @@ class CarHunterServiceTest {
         assertTrue(queries.stream().noneMatch(q -> q.contains("clean title")));
         assertTrue(queries.stream().anyMatch(q -> q.contains("25000")));
     }
+
+    @Test
+    void reportsMarketplaceErrorPagesSeparatelyWhenHttp200ContainsUnavailableMessage() {
+        when(pageVerifier.inspect(anyString())).thenReturn(new ListingPageVerifier.PageInspection(
+                false, "", "Marketplace returned an error/unavailable page instead of a vehicle listing.",
+                java.time.Instant.now()));
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> service.investigate(criteria()));
+
+        assertTrue(error.getMessage().contains("marketplaceErrorPages=1"));
+        assertTrue(error.getMessage().contains("pagesWithoutListingContent=0"));
+        verify(agents, never()).run(eq("SCOUT"), anyString(), anyString());
+    }
+
+    @Test
+    void reportsPagesWithoutVehicleListingContentSeparately() {
+        when(pageVerifier.inspect(anyString())).thenReturn(new ListingPageVerifier.PageInspection(
+                false, "", "Marketplace HTML did not contain enough vehicle-specific listing information.",
+                java.time.Instant.now()));
+
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> service.investigate(criteria()));
+
+        assertTrue(error.getMessage().contains("marketplaceErrorPages=0"));
+        assertTrue(error.getMessage().contains("pagesWithoutListingContent=1"));
+        verify(agents, never()).run(eq("SCOUT"), anyString(), anyString());
+    }
+
 }

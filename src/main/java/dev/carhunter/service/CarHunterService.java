@@ -136,6 +136,11 @@ public class CarHunterService {
                         .append(truncate(inspection.visibleText(), MAX_DETAIL_TEXT_CHARS)).append("\n");
             } else {
                 discovery.detailPagesFailed++;
+                if (inspection.reason().startsWith("Marketplace returned an error/unavailable page")) {
+                    discovery.detailPagesMarketplaceErrors++;
+                } else if (inspection.reason().startsWith("Marketplace HTML did not contain enough vehicle-specific listing information")) {
+                    discovery.detailPagesWithoutListingContent++;
+                }
                 enrichedListingEvidence.append("\n\nDETAIL PAGE NOT ACCESSIBLE: ").append(detailUrl)
                         .append("\nReason: ").append(inspection.reason()).append("\n");
             }
@@ -144,8 +149,10 @@ public class CarHunterService {
             throw new IllegalStateException("Tavily found direct detail-page URLs, but none could be fetched as public HTML. "
                     + "No access controls were bypassed. " + discovery.summary());
         }
-        activity.add("TAVILY: fetched visible text from " + fetchedDetailUrls.size()
-                + " individual detail page(s); inaccessible=" + discovery.detailPagesFailed);
+        activity.add("TAVILY: fetched " + discovery.detailPagesFetched
+                + " listing page(s); inaccessible=" + discovery.detailPagesFailed
+                + ", marketplaceErrors=" + discovery.detailPagesMarketplaceErrors
+                + ", insufficientListingContent=" + discovery.detailPagesWithoutListingContent);
 
         activity.add("SCOUT: selecting retail vehicle candidates from fetched individual listing pages");
         String scoutOutput = agents.run("SCOUT", SCOUT,
@@ -588,11 +595,16 @@ public class CarHunterService {
         private int duplicateUrls;
         private int detailPagesFetched;
         private int detailPagesFailed;
+        private int detailPagesMarketplaceErrors;
+        private int detailPagesWithoutListingContent;
 
         String summary() {
             return "uniqueUrls=" + uniqueUrls + ", directDetailUrls=" + potentialDetailPages
                     + ", nonDetailOrUnknownPages=" + nonDetailPages + ", detailPagesFetched=" + detailPagesFetched
-                    + ", detailPagesFailed=" + detailPagesFailed + ", invalidUrls=" + invalidUrls
+                    + ", detailPagesFailed=" + detailPagesFailed
+                    + ", marketplaceErrorPages=" + detailPagesMarketplaceErrors
+                    + ", pagesWithoutListingContent=" + detailPagesWithoutListingContent
+                    + ", invalidUrls=" + invalidUrls
                     + ", unapprovedUrls=" + unapprovedUrls + ", duplicates=" + duplicateUrls;
         }
     }
