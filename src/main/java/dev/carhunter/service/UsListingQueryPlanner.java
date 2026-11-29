@@ -7,7 +7,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Builds bounded, marketplace-specific searches for US retail listings. */
+/**
+ * Builds a small set of complementary, bounded searches. Discovery queries deliberately
+ * avoid evidence requirements (such as Clean Title); evidence is checked after discovery.
+ */
 @Component
 public class UsListingQueryPlanner {
     private static final List<String> MARKETPLACES = List.of(
@@ -19,22 +22,46 @@ public class UsListingQueryPlanner {
     public List<String> plan(SearchRequest request) {
         String vehicle = join(request.make(), request.model());
         if (vehicle.isBlank()) vehicle = "used car";
-        List<String> constraints = new ArrayList<>();
-        constraints.add(vehicle);
-        constraints.add("used for sale");
-        constraints.add("clean title");
-        constraints.add("United States");
-        if (request.minYear() != null) constraints.add("year " + request.minYear() + " or newer");
-        if (request.maxYear() != null) constraints.add("year " + request.maxYear() + " or older");
-        if (request.maxMileageMiles() != null) constraints.add("under " + request.maxMileageMiles() + " miles");
-        if (request.usState() != null && !request.usState().isBlank()) constraints.add(request.usState());
-        if (request.usZipCode() != null && !request.usZipCode().isBlank()) constraints.add(request.usZipCode());
-        if (request.fuel() != null && !request.fuel().isEmpty()) constraints.add(String.join(" ", request.fuel()));
-        if (request.transmission() != null && !request.transmission().isBlank()) constraints.add(request.transmission());
-        constraints.add("under $" + request.budgetAmount().toPlainString());
-        return MARKETPLACES.stream()
-                .map(domain -> domain + " " + String.join(" ", constraints))
-                .toList();
+
+        List<String> core = new ArrayList<>();
+        core.add(vehicle);
+        core.add("for sale");
+        if (request.minYear() != null || request.maxYear() != null) {
+            if (request.minYear() != null && request.maxYear() != null) {
+                core.add(request.minYear() + ".." + request.maxYear());
+            } else if (request.minYear() != null) {
+                core.add(String.valueOf(request.minYear()));
+            } else {
+                core.add(String.valueOf(request.maxYear()));
+            }
+        }
+        if (request.usState() != null && !request.usState().isBlank()) core.add(request.usState());
+        if (request.usZipCode() != null && !request.usZipCode().isBlank()) core.add(request.usZipCode());
+        if (request.fuel() != null && !request.fuel().isEmpty()) core.add(String.join(" ", request.fuel()));
+        if (request.transmission() != null && !request.transmission().isBlank()) core.add(request.transmission());
+
+        String primary = String.join(" ", core);
+        String detailIntent = vehicle + " " + yearHint(request) + " vehicle listing details price mileage VIN";
+        String priceIntent = vehicle + " for sale under $" + request.budgetAmount().toPlainString()
+                + (request.usState() == null || request.usState().isBlank() ? "" : " " + request.usState());
+
+        List<String> variants = List.of(primary, detailIntent, priceIntent);
+        List<String> queries = new ArrayList<>();
+        for (String marketplace : MARKETPLACES) {
+            for (String variant : variants) {
+                queries.add((marketplace + " " + variant).trim());
+            }
+        }
+        return List.copyOf(queries);
+    }
+
+    private String yearHint(SearchRequest request) {
+        if (request.minYear() != null && request.maxYear() != null) {
+            return request.minYear() + ".." + request.maxYear();
+        }
+        if (request.minYear() != null) return String.valueOf(request.minYear());
+        if (request.maxYear() != null) return String.valueOf(request.maxYear());
+        return "";
     }
 
     private String join(String make, String model) {
