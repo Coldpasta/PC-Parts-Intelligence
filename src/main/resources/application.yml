@@ -5,7 +5,7 @@ server:
 
 spring:
   application:
-    name: car-hunter
+    name: pc-parts-intelligence
 
 management:
   endpoints:
@@ -20,5 +20,4 @@ carhunter:
     model: ${OPENAI_MODEL:gpt-4.1-mini}
     max-output-tokens: ${OPENAI_MAX_OUTPUT_TOKENS:2500}
   tavily:
-    # Fly.io Tavily Connector URL, without the /search suffix.
     base-url: ${TAVILY_BASE_URL:}
