@@ -410,7 +410,7 @@ public class CarHunterService {
                     detailUrls.add(url);
                 } else diagnostics.nonDetailPages++;
                 formatted.append("- URL: ").append(url).append("\n")
-                        .append("  Page type (heuristic): ").append(kind.name()).append("\n")
+                        .append("  Page type (URL-pattern classification): ").append(kind.name()).append("\n")
                         .append("  Title: ").append(title).append("\n")
                         .append("  Content: ").append(content).append("\n");
                 if (++count >= limit) break;

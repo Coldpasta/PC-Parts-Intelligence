@@ -184,6 +184,16 @@ class CarHunterServiceTest {
     }
 
     @Test
+    void doesNotSendDetailPagesToScoutWhenPublicFetchFails() {
+        when(pageVerifier.inspect(anyString())).thenReturn(new ListingPageVerifier.PageInspection(
+                false, "", "Listing page could not be fetched (HTTP 403).", java.time.Instant.now()));
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> service.investigate(criteria()));
+        assertTrue(error.getMessage().contains("none could be fetched as public HTML"));
+        verify(agents, never()).run(eq("SCOUT"), anyString(), anyString());
+    }
+
+    @Test
     void doesNotSendCategorySearchPagesToScoutAsVehicleListings() {
         when(search.search(anyString(), anyInt())).thenReturn("""
                 {"results":[
