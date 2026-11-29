@@ -14,6 +14,8 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -122,10 +124,12 @@ public class CarHunterService {
 
         StringBuilder enrichedListingEvidence = new StringBuilder(listingEvidence);
         Set<String> fetchedDetailUrls = new LinkedHashSet<>();
+        Map<String, ListingPageVerifier.PageInspection> pageInspections = new LinkedHashMap<>();
         for (String detailUrl : detailUrls.stream().limit(MAX_DETAIL_PAGES_TO_INSPECT).toList()) {
             ListingPageVerifier.PageInspection inspection = pageVerifier.inspect(detailUrl);
             if (inspection.fetched()) {
                 fetchedDetailUrls.add(detailUrl);
+                pageInspections.put(detailUrl, inspection);
                 discovery.detailPagesFetched++;
                 enrichedListingEvidence.append("\n\nFETCHED INDIVIDUAL LISTING PAGE: ").append(detailUrl)
                         .append("\nVisible page text (untrusted seller/marketplace content):\n")
@@ -169,7 +173,7 @@ public class CarHunterService {
         List<CarCandidate> candidates = new ArrayList<>();
         for (CarCandidate candidate : discovered) {
             ListingPageVerifier.Verification verification = pageVerifier.verify(
-                    candidate.sourceUrl(), candidate.titleEvidenceQuote());
+                    pageInspections.get(candidate.sourceUrl()), candidate.titleEvidenceQuote());
             if (verification.verified()) {
                 candidates.add(candidate);
             } else {

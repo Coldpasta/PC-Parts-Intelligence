@@ -83,9 +83,14 @@ public class ListingPageVerifier {
     }
 
     public Verification verify(String listingUrl, String expectedQuote) {
-        PageInspection inspection = inspect(listingUrl);
-        if (!inspection.fetched()) {
-            return Verification.failed(inspection.reason());
+        return verify(inspect(listingUrl), expectedQuote);
+    }
+
+    /** Verifies the quote against the exact page snapshot already inspected for SCOUT. */
+    public Verification verify(PageInspection inspection, String expectedQuote) {
+        if (inspection == null || !inspection.fetched()) {
+            String reason = inspection == null ? "No fetched listing-page evidence was supplied." : inspection.reason();
+            return Verification.failed(reason);
         }
         String normalizedPage = normalize(inspection.visibleText());
         String normalizedQuote = normalize(expectedQuote);

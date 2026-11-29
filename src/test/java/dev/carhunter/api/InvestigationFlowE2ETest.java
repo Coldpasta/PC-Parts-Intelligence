@@ -67,7 +67,7 @@ class InvestigationFlowE2ETest {
         when(pageVerifier.inspect(anyString())).thenReturn(new ListingPageVerifier.PageInspection(
                 true, "2022 Toyota RAV4 Hybrid dealer listing price $24000 mileage 50000 VIN Clean title",
                 "Visible page text extracted.", Instant.now()));
-        when(pageVerifier.verify(anyString(), anyString())).thenReturn(
+        when(pageVerifier.verify(any(ListingPageVerifier.PageInspection.class), anyString())).thenReturn(
                 new ListingPageVerifier.Verification(true, "test fixture: title quote found", Instant.now()));
 
         Map<String, Object> request = Map.ofEntries(

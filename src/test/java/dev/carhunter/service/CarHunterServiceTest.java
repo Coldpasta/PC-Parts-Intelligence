@@ -43,7 +43,7 @@ class CarHunterServiceTest {
     }
 
     private void allowPageEvidence() {
-        when(pageVerifier.verify(anyString(), anyString())).thenReturn(
+        when(pageVerifier.verify(any(ListingPageVerifier.PageInspection.class), anyString())).thenReturn(
                 new ListingPageVerifier.Verification(true, "quote found", java.time.Instant.parse("2026-11-24T00:00:00Z")));
     }
 

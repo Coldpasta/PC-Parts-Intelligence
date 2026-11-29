@@ -8,6 +8,25 @@ class ListingPageVerifierTest {
     private final ListingPageVerifier verifier = new ListingPageVerifier();
 
     @Test
+    void verifiesTitleQuoteAgainstPreviouslyFetchedVisibleText() {
+        ListingPageVerifier.PageInspection page = new ListingPageVerifier.PageInspection(
+                true, "2022 Toyota RAV4 Hybrid. Clean Title. 50000 miles.",
+                "Visible page text extracted.", java.time.Instant.parse("2026-11-24T00:00:00Z"));
+        ListingPageVerifier.Verification result = verifier.verify(page, "Clean Title");
+        assertTrue(result.verified());
+        assertTrue(result.reason().contains("visible text"));
+    }
+
+    @Test
+    void rejectsTitleQuoteMissingFromPreviouslyFetchedVisibleText() {
+        ListingPageVerifier.PageInspection page = new ListingPageVerifier.PageInspection(
+                true, "2022 Toyota RAV4 Hybrid. Title status not provided.",
+                "Visible page text extracted.", java.time.Instant.now());
+        ListingPageVerifier.Verification result = verifier.verify(page, "Clean Title");
+        assertFalse(result.verified());
+    }
+
+    @Test
     void refusesHostsOutsideMarketplaceAllowlistWithoutMakingRequest() {
         ListingPageVerifier.Verification result =
                 verifier.verify("https://example.com/vehicle/123", "Clean title");
