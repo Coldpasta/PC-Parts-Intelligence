@@ -8,6 +8,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 @Component
@@ -42,6 +44,7 @@ public class OpenAiAgentGateway implements AgentGateway {
                 "model", model,
                 "input", input,
                 "max_output_tokens", maxOutputTokens,
+                "reasoning", Map.of("effort", "low"),
                 "store", false
         );
         try {
@@ -56,29 +59,75 @@ public class OpenAiAgentGateway implements AgentGateway {
             throw new IllegalStateException("OpenAI request failed (" + ex.getStatusCode()
                     + "): " + safeMessage(ex.getResponseBodyAsString()), ex);
         } catch (Exception ex) {
-            throw new IllegalStateException("Could not complete " + role + " agent request: " + ex.getMessage(), ex);
+            throw new IllegalStateException("Could not complete " + role + " agent request: "
+                    + ex.getMessage(), ex);
         }
     }
 
-    private String extractText(String response) throws Exception {
+    String extractText(String response) throws Exception {
+        if (response == null || response.isBlank()) {
+            throw new IllegalStateException("OpenAI returned an empty HTTP response body.");
+        }
+
         JsonNode root = mapper.readTree(response);
         JsonNode direct = root.path("output_text");
-        if (direct.isTextual() && !direct.asText().isBlank()) return direct.asText();
-        StringBuilder text = new StringBuilder();
+        if (direct.isTextual() && !direct.asText().isBlank()) {
+            return direct.asText();
+        }
+
+        List<String> textParts = new ArrayList<>();
+        List<String> refusals = new ArrayList<>();
+        List<String> outputTypes = new ArrayList<>();
         for (JsonNode item : root.path("output")) {
+            String itemType = item.path("type").asText("unknown");
+            outputTypes.add(itemType);
             for (JsonNode content : item.path("content")) {
-                if (content.path("type").asText().equals("output_text")) {
-                    if (!text.isEmpty()) text.append("\n");
-                    text.append(content.path("text").asText());
+                String contentType = content.path("type").asText("");
+                if ("output_text".equals(contentType)) {
+                    String value = content.path("text").asText("");
+                    if (!value.isBlank()) textParts.add(value);
+                } else if ("refusal".equals(contentType)) {
+                    String value = content.path("refusal").asText("");
+                    if (!value.isBlank()) refusals.add(value);
                 }
             }
         }
-        if (text.isEmpty()) throw new IllegalStateException("OpenAI returned no text output.");
-        return text.toString();
+        if (!textParts.isEmpty()) {
+            return String.join("\n", textParts);
+        }
+        if (!refusals.isEmpty()) {
+            throw new IllegalStateException("OpenAI refused the " + role + " request: "
+                    + truncate(String.join(" ", refusals), 300));
+        }
+
+        throw new IllegalStateException("OpenAI returned no text output. " + diagnostics(root, outputTypes));
+    }
+
+    private String diagnostics(JsonNode root, List<String> outputTypes) {
+        JsonNode usage = root.path("usage");
+        JsonNode outputDetails = usage.path("output_tokens_details");
+        String status = root.path("status").asText("unknown");
+        String incompleteReason = root.path("incomplete_details").path("reason").asText("none");
+        String error = root.path("error").isMissingNode() || root.path("error").isNull()
+                ? "none" : truncate(root.path("error").toString(), 300);
+        return "responseId=" + root.path("id").asText("unknown")
+                + ", status=" + status
+                + ", incompleteReason=" + incompleteReason
+                + ", model=" + root.path("model").asText(model)
+                + ", outputItemTypes=" + outputTypes
+                + ", inputTokens=" + usage.path("input_tokens").asText("unknown")
+                + ", outputTokens=" + usage.path("output_tokens").asText("unknown")
+                + ", reasoningTokens=" + outputDetails.path("reasoning_tokens").asText("unknown")
+                + ", error=" + error;
     }
 
     private String safeMessage(String body) {
         if (body == null || body.isBlank()) return "No error details returned";
-        return body.length() > 500 ? body.substring(0, 500) : body;
+        return truncate(body, 500);
+    }
+
+    private String truncate(String value, int maxLength) {
+        if (value == null) return "";
+        return value.length() > maxLength ? value.substring(0, maxLength) + "..." : value;
     }
 }
