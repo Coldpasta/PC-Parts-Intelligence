@@ -145,8 +145,14 @@ public class PcPartsIntelligenceService {
             o.pricePln() == null || o.pricePln().signum() <= 0 ||
             o.pricePln().compareTo(new BigDecimal("100000")) > 0 || !isPublicHttps(o.sourceUrl())) return null;
         SearchSource source = sources.stream().filter(s -> s.url().equals(o.sourceUrl())).findFirst().orElse(null);
-        if (source == null || o.priceEvidence().isBlank() ||
-            !normalize(source.content()).contains(normalize(o.priceEvidence()))) return null;
+        if (source == null || !source.category().equals(o.category()) ||
+            isLikelyListing(source) || o.seller().isBlank() || o.priceEvidence().isBlank()) return null;
+
+        String searchableText = normalizeProductText(source.title() + " " + source.content());
+        String normalizedProduct = normalizeProductText(o.productName());
+        if (normalizedProduct.isBlank() || !searchableText.contains(normalizedProduct)) return null;
+        if (!normalize(source.content()).contains(normalize(o.priceEvidence()))) return null;
+
         Matcher matcher = PRICE.matcher(o.priceEvidence());
         if (!matcher.find()) return null;
         BigDecimal quoted = parsePrice(matcher.group(1));
@@ -157,16 +163,39 @@ public class PcPartsIntelligenceService {
         if (o.availabilityEvidence() != null && !o.availabilityEvidence().isBlank() &&
             normalize(source.content()).contains(normalize(o.availabilityEvidence()))) {
             String phrase = normalize(o.availabilityEvidence());
-            if (phrase.matches(".*(brak w magazynie|niedostępny|out of stock|sold out).*")) availability = "OUT_OF_STOCK";
-            else if (phrase.matches(".*(ostatnie sztuki|mała ilość|low stock|limited stock).*")) availability = "LOW_STOCK";
-            else if (phrase.matches(".*(dostępny|dostępność|w magazynie|in stock|available).*")) availability = "IN_STOCK";
+            if (phrase.matches(".*(brak w magazynie|niedostępny|niedostepny|wyprzedany|out of stock|sold out).*")) availability = "OUT_OF_STOCK";
+            else if (phrase.matches(".*(ostatnie sztuki|mała ilość|mala ilosc|low stock|limited stock).*")) availability = "LOW_STOCK";
+            else if (phrase.matches(".*(dostępny w magazynie|dostepny w magazynie|w magazynie|in stock|available now).*")) availability = "IN_STOCK";
             if (!availability.equals("UNKNOWN")) availabilityEvidence = o.availabilityEvidence();
         }
         String host = URI.create(o.sourceUrl()).getHost();
-        String kind = source.title().toLowerCase(Locale.ROOT).matches(".*(porówn|ranking|comparison).*")
-            ? "COMPARISON_PAGE" : "PRODUCT_OR_SEARCH_PAGE";
+        String kind = "PRODUCT_DETAIL_PAGE";
         return new PcPartsOffer(o.category(), o.productName(), o.seller(), o.pricePln(), availability,
             o.keySpecs(), o.sourceUrl(), host, kind, o.priceEvidence(), availabilityEvidence);
+    }
+
+    private boolean isLikelyListing(SearchSource source) {
+        String title = normalizeProductText(source.title());
+        String url = source.url().toLowerCase(Locale.ROOT);
+        String path = URI.create(source.url()).getPath();
+        String normalizedPath = path == null ? "" : path.toLowerCase(Locale.ROOT);
+        if (title.matches(".*\\b(wyniki wyszukiwania|lista produktow|kategoria produktow|product listing|search results|category).*")) {
+            return true;
+        }
+        if (normalizedPath.matches(".*(/search|/category|/categories|/listing|/listings)(/.*)?$")) {
+            return true;
+        }
+        // Ceneo category/filter pages encode facets in the path (e.g. Brand:value).
+        if (URI.create(source.url()).getHost().toLowerCase(Locale.ROOT).endsWith("ceneo.pl") &&
+            normalizedPath.contains(":") && normalizedPath.endsWith(".htm")) {
+            return true;
+        }
+        return url.matches(".*[?&](q|query|search|category)=.*");
+    }
+
+    private String normalizeProductText(String value) {
+        return value == null ? "" : value.toLowerCase(Locale.ROOT)
+            .replaceAll("[^\\p{L}\\p{N}]+", " ").replaceAll("\\s+", " ").trim();
     }
 
     private boolean isPublicHttps(String value) {
